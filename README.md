@@ -1,452 +1,208 @@
-# 🏦 智能银行营业厅排队叫号系统
+# 智能银行营业厅排队叫号系统
 
-> **项目类型：** Java 实训小组项目  
-> **技术栈：** Java + Swing + MySQL + 多线程 + 语音播报  
-> **开发工具：** IntelliJ IDEA  
+> Java 综合实训项目 —— 基于 Swing 的桌面端排队叫号模拟系统
+> 开发过程中使用 Claude Code 辅助编码与调试
 
----
-
-## 📋 目录
-
-- [1. 项目简介](#1-项目简介)
-- [2. 系统功能清单](#2-系统功能清单)
-- [3. 项目结构说明](#3-项目结构说明)
-- [4. 数据库设计与关系模型](#4-数据库设计与关系模型)
-- [5. 环境准备与运行教程](#5-环境准备与运行教程)
-- [6. 系统界面说明](#6-系统界面说明)
-- [7. 核心设计要点](#7-核心设计要点)
-- [8. 常见问题](#8-常见问题)
+一个模拟银行营业厅排队叫号全流程的桌面应用：系统按固定比例自动生成三类客户（普通 / 特殊 / VIP）取号排队，6 个业务窗口通过多线程自动（或手动）叫号、语音播报、模拟办理业务，并将取号记录、业务明细、每日统计落库到 MySQL。
 
 ---
 
-## 1. 项目简介
+## 一、功能特性
 
-这是一个**模拟银行营业厅排队叫号**的桌面应用程序。
-
-系统会自动生成三种类型的客户（普通客户、特殊客户、VIP 客户），客户取号后进入对应的排队队列。6 个服务窗口按照优先级规则自动叫号，并通过**语音播报**通知客户前往窗口办理业务。整个办理过程会被记录到 MySQL 数据库中，并实时统计当日的营业数据。
-
-简单来说，它模拟了你去银行取号、等待、被叫号、办理业务的完整流程。
-
----
-
-## 2. 系统功能清单
-
-### ✅ 核心功能
-
-| 功能 | 说明 |
-|------|------|
-| **自动生成客户** | 系统按 普通:特殊:VIP = 6:3:1 的比例自动生成客户 |
-| **三类业务队列** | 普通业务（A 开头）、特殊业务/老弱病残优先（B 开头）、VIP 贵宾（V 开头） |
-| **6 窗口叫号服务** | 1~4 号窗口为普通窗口，5 号窗口为特殊窗口，6 号窗口为 VIP 窗口 |
-| **优先级调度** | 每个窗口优先服务对应类型客户，队列为空时自动降级服务其他类型 |
-| **语音播报** | 叫号时通过 Windows 语音引擎朗读 "请 A001 号用户到第 1 窗口办理业务" |
-| **手动/自动模式切换** | 支持"自动叫号"和"手动叫号"两种模式自由切换 |
-| **实时排队看板** | 左侧面板实时显示三类客户的排队列表 |
-| **窗口状态监控** | 6 个窗口卡片实时显示：空闲中 / 业务处理中 / 暂停服务 |
-| **业务数据统计** | 实时统计各类客户已服务人数和等待人数 |
-| **运行日志** | 底部日志面板记录每一次叫号、办理、系统操作 |
-| **静音开关** | 可以随时关闭/开启语音播报 |
-| **系统启停控制** | 一键启动/停止整个叫号引擎 |
-
-### 🔧 辅助功能
-
-| 功能 | 说明 |
-|------|------|
-| **数据库持久化** | 客户取号、业务办理记录全部存入 MySQL 数据库 |
-| **每日统计表** | 自动汇总当日各类客户办理总量 |
-| **日志文件归档** | 通过 Log4j2 将运行日志输出到控制台和文件（按天切割） |
+| 模块 | 说明 |
+| --- | --- |
+| 客户取号 | 三类客户按 **普通 : 特殊 : VIP = 6 : 3 : 1** 的比例自动生成（每 1s / 3s / 6s 各生成一个），展示号形如 `A001` / `B001` / `V001` |
+| 排队队列 | 三条独立线程安全队列实时展示在界面左侧（普通 / 特殊群体 / VIP 通道） |
+| 窗口服务 | 6 个窗口：1~4 号普通窗口、5 号特殊窗口、6 号 VIP 窗口；各自按「本类型优先、其余类型兜底」的优先级取号，办理时长随机 2~10 秒 |
+| 叫号模式 | **自动叫号**（后台线程循环取号）与**手动叫号**（点击窗口按钮拉取客户）可随时切换 |
+| 语音播报 | 调用 Windows SAPI 语音引擎播报「请 A001 号用户到第 1 窗口办理业务」，支持一键静音 |
+| LED 大屏 | 顶部仿真 LED 屏滚动提示系统状态 |
+| 实时看板 | 各类型「已服务 X 人（等待 Y 人）」+ 今日接待总数，每秒刷新 |
+| 数据落库 | 客户取号、业务办理明细、每日汇总统计三张表持久化，日志同时输出到控制台与 `logs/queue-system.log` |
 
 ---
 
-## 3. 项目结构说明
+## 二、技术栈
+
+| 分类 | 技术 | 版本 / 说明 |
+| --- | --- | --- |
+| 语言 | Java | JDK 17 |
+| 界面 | Java Swing | `JFrame` / `JList` / `JPanel` / `Timer` |
+| 数据库 | MySQL | 8.x，驱动 `mysql-connector-j 9.7.0` |
+| 数据访问 | 原生 JDBC | `PreparedStatement`，手写 DAO 层 |
+| 并发 | JUC | `ThreadPoolExecutor`、`ScheduledExecutorService`、`LinkedBlockingQueue`、`AtomicInteger/AtomicLong`、`ConcurrentHashMap`、`volatile` |
+| 日志 | Log4j2 | 2.26.0（api / core） |
+| 语音 | Jacob + Windows SAPI | `jacob.jar 1.21` + `jacob-1.21-x64.dll`（仅支持 Windows） |
+| 构建 | 无（原生工程） | 依赖 jar 手动置于 `lib/`，由 IDE 管理 |
+| 工具 | IntelliJ IDEA、Git | — |
+
+---
+
+## 三、项目结构
 
 ```
 QueueCallingSystem/
 ├── src/main/java/
-│   ├── App.java                          # 🔑 程序入口，启动 GUI
-│   │
-│   ├── model/                            # 📦 数据模型层（实体类）
-│   │   ├── Customer.java                 #   客户信息实体
-│   │   ├── BusinessRecord.java           #   业务办理记录实体
-│   │   ├── DailyStat.java                #   每日统计实体
-│   │   └── enums/
-│   │       └── BusinessTypeEnum.java     #   业务类型枚举（普通/特殊/VIP）
-│   │
-│   ├── dao/                              # 🗄️ 数据访问层（操作数据库）
-│   │   ├── BaseDao.java                  #   基础 DAO，封装通用增删改
-│   │   ├── CustomerDao.java              #   客户表 CRUD
-│   │   ├── BusinessRecordDao.java        #   业务记录表 CRUD
-│   │   └── DailyStatDao.java             #   每日统计表 CRUD
-│   │
-│   ├── service/                          # 🔧 业务逻辑层（接口）
-│   │   ├── CustomerService.java          #   客户服务接口
-│   │   ├── BusinessRecordService.java    #   业务记录服务接口
-│   │   ├── DailyStatService.java         #   每日统计服务接口
-│   │   ├── QueueMachineService.java      #   叫号机核心服务接口
-│   │   └── impl/                         #   接口实现类
-│   │       ├── CustomerServiceImpl.java
-│   │       ├── BusinessRecordServiceImpl.java
-│   │       ├── DailyStatServiceImpl.java
-│   │       └── QueueMachineServiceImpl.java  # ⭐ 叫号机核心实现
-│   │
-│   ├── thread/                           # 🧵 多线程管理
-│   │   ├── ThreadPoolManager.java        #   全局线程池管理器（单例）
-│   │   ├── ThreadStarter.java            #   线程统一启动/停止入口
-│   │   ├── CustomerGenerateTask.java     #   客户自动生成任务
-│   │   └── WindowServiceTask.java        #   窗口自动叫号服务任务
-│   │
-│   ├── utils/                            # 🛠️ 工具类
-│   │   ├── DBUtil.java                   #   数据库连接工具
-│   │   ├── DateUtil.java                 #   日期格式化工具
-│   │   ├── LogUtil.java                  #   日志工具（Log4j2）
-│   │   ├── VoiceUtil.java               #   语音播报工具（JACOB + SAPI）
-│   │   ├── QueueMachineSingleton.java   #   叫号机单例
-│   │   └── DBTest.java                   #   数据库连接测试
-│   │
-│   └── view/                             # 🖥️ 图形界面层
-│       └── BankQueueSystemUI.java        #   Swing 主界面（含全部 UI 逻辑）
-│
-├── src/main/resources/
-│   └── log4j2.xml                        #   Log4j2 日志配置
-│
-├── lib/                                  # 📚 外部依赖 JAR 包
-│   ├── mysql-connector-j-9.7.0.jar       #   MySQL 数据库驱动
-│   ├── jacob.jar                         #   Java-COM 桥接（语音播报）
-│   ├── log4j-api-2.26.0.jar             #   日志框架 API
-│   ├── log4j-core-2.26.0.jar            #   日志框架核心
-│   └── log4j-jdbc-dbcp2-2.26.0.jar      #   日志 JDBC 连接池
-│
-├── jacob-1.21-x64.dll                    #   JACOB 原生 DLL（语音必需）
-├── queue_call_system.sql                 #   📜 数据库建表 SQL 脚本
-└── README.md                             #   📖 本说明文档
+│   ├── App.java                      # 程序入口（默认包）
+│   ├── view/
+│   │   └── BankQueueSystemUI.java    # Swing 主界面：LED屏/队列/窗口卡片/统计/日志
+│   ├── thread/
+│   │   ├── ThreadPoolManager.java    # 线程池单例（调度池3 + 固定池6）
+│   │   ├── ThreadStarter.java        # 线程统一启停入口，生成间隔配置
+│   │   ├── CustomerGenerateTask.java # 定时生成客户任务
+│   │   └── WindowServiceTask.java    # 窗口后台循环：叫号 → 办理 → 归档
+│   ├── service/
+│   │   ├── QueueMachineService.java  # 叫号机核心接口（+ ServedCounts / WindowStatusInfo 内部类）
+│   │   ├── CustomerService.java / BusinessRecordService.java / DailyStatService.java
+│   │   └── impl/                     # 各接口实现
+│   ├── dao/
+│   │   ├── BaseDao.java              # 通用 executeUpdate
+│   │   ├── CustomerDao.java / BusinessRecordDao.java / DailyStatDao.java
+│   ├── model/
+│   │   ├── Customer.java / BusinessRecord.java / DailyStat.java
+│   │   └── enums/BusinessTypeEnum.java  # 普通A / 特殊B / VIP V
+│   └── utils/
+│       ├── DBUtil.java               # JDBC 连接与资源关闭
+│       ├── QueueMachineSingleton.java# 叫号机全局单例
+│       ├── VoiceUtil.java            # Jacob 语音播报（自动匹配 x64/x86 DLL）
+│       ├── DateUtil.java             # ThreadLocal<SimpleDateFormat> 线程安全格式化
+│       └── LogUtil.java              # Log4j2 封装
+├── src/main/resources/log4j2.xml     # 控制台 + 按天滚动的文件日志
+├── lib/                              # 第三方 jar（MySQL 驱动、Log4j2、Jacob）
+├── jacob-1.21-x64.dll / -x86.dll     # Jacob 本地库
+├── queue_call_system.sql             # 建库建表脚本
+└── QueueCallingSystem.iml            # IDEA 模块配置
 ```
 
-### 架构分层图解
-
-```
-┌──────────────────────────────────────────┐
-│             view (Swing GUI)             │  ← 用户界面层
-├──────────────────────────────────────────┤
-│          service (业务逻辑层)              │  ← 核心叫号逻辑
-├──────────────────────────────────────────┤
-│          dao (数据访问层)                  │  ← 数据库 CRUD
-├──────────────────────────────────────────┤
-│          model (数据模型层)                │  ← 实体类/枚举
-├──────────────────────────────────────────┤
-│          thread (多线程层)                │  ← 客户生成 + 窗口服务
-├──────────────────────────────────────────┤
-│          utils (工具类层)                 │  ← DB/日志/语音/日期
-└──────────────────────────────────────────┘
-```
+**分层**：`view`（界面）→ `service`（业务）→ `dao`（数据访问）→ `model`（实体），`thread` 负责并发调度，`utils` 为横切工具。
 
 ---
 
-## 4. 数据库设计与关系模型
+## 四、数据库设计
 
-### 4.1 数据库基本信息
+库名 `queue_call_system`，脚本见 [`queue_call_system.sql`](./queue_call_system.sql)。
 
-- **数据库名：** `queue_call_system`
-- **字符集：** `utf8mb4`
-- **存储引擎：** InnoDB
-- **数据库脚本：** 项目根目录下的 `queue_call_system.sql`
-
-### 4.2 E-R 关系图
-
-```
-┌──────────────┐         ┌─────────────────────┐         ┌──────────────┐
-│   customer   │         │   business_record    │         │  daily_stat  │
-│  (客户表)    │         │   (业务办理记录表)    │         │ (每日统计表)  │
-├──────────────┤         ├─────────────────────┤         ├──────────────┤
-│ 🔑 customer  │───1:N──▶│ 🔑 business_id (自增) │         │ 🔑 stat_id   │
-│    _serial   │         │    window_id         │         │    stat_date │
-│    show_no   │         │    customer_serial ◀──│ FK     │    total_cnt │
-│    business  │         │    service_duration  │         │    normal_cnt│
-│    _type     │         │    call_time         │         │    special_c │
-│    get_no    │         │    finish_time       │         │    vip_count │
-│    _time     │         │    record_date       │───引用─▶│    update_tm │
-└──────────────┘         └─────────────────────┘         └──────────────┘
-```
-
-### 4.3 三张表详细说明
-
-#### 📌 customer（客户取号信息表）
-
-| 字段名 | 类型 | 说明 | 示例 |
-|--------|------|------|------|
-| `customer_serial` | VARCHAR(30) | **主键**，客户唯一流水号 | `1719876543210-1` |
-| `show_no` | VARCHAR(8) | 对外展示号，A/B/V + 三位数字 | `A001`, `B015`, `V003` |
-| `business_type` | ENUM('普通','特殊','VIP') | 客户业务类型 | `普通` |
-| `get_no_time` | DATETIME | 取号时间 | `2025-07-01 09:15:30` |
-
-> **说明：** 客户在"取号机"上取号后，就会在这张表里新增一条记录。`show_no` 是显示屏上看到的号码。
-
-#### 📌 business_record（业务办理记录表）
-
-| 字段名 | 类型 | 说明 | 示例 |
-|--------|------|------|------|
-| `business_id` | BIGINT | **主键**，自增 | `1` |
-| `window_id` | TINYINT | 办理窗口编号 (1~6) | `3` |
-| `customer_serial` | VARCHAR(30) | 关联的客户流水号 | `1719876543210-1` |
-| `service_duration` | INT | 业务办理时长（秒） | `5` |
-| `call_time` | DATETIME | 语音叫号时间 | `2025-07-01 09:16:00` |
-| `finish_time` | DATETIME | 业务办结时间 | `2025-07-01 09:16:05` |
-| `record_date` | DATE | 业务发生日期（用于统计） | `2025-07-01` |
-
-> **说明：** 每一次窗口叫号并完成办理后，都会在这里新增一条记录。通过 `customer_serial` 可以关联到 `customer` 表，查到是哪个客户办理的。
-
-#### 📌 daily_stat（每日业务统计表）
-
-| 字段名 | 类型 | 说明 | 示例 |
-|--------|------|------|------|
-| `stat_id` | INT | **主键**，自增 | `1` |
-| `stat_date` | DATE | 统计日期（唯一约束） | `2025-07-01` |
-| `total_count` | INT | 当日总接待人数 | `120` |
-| `normal_count` | INT | 普通客户数 | `80` |
-| `special_count` | INT | 特殊客户数 | `25` |
-| `vip_count` | INT | VIP 客户数 | `15` |
-| `update_time` | DATETIME | 数据最后更新时间 | `2025-07-01 18:00:00` |
-
-> **说明：** 每天只保留一条统计记录，每次有业务办理完成，系统会自动更新当天的统计数据。`total_count = normal_count + special_count + vip_count`。
-
-### 4.4 表之间的关系
-
-```
-customer (客户表)
-    │
-    │ 1:N（一个客户只办理一次业务，但这里简化为每取号一次对应一条业务记录）
-    │
-    ▼
-business_record (业务记录表)
-    │
-    │ N:1（多条业务记录汇总到一天的统计）
-    │ 通过 record_date 关联
-    ▼
-daily_stat (每日统计表)
-```
-
-- **customer → business_record：** 通过 `customer_serial` 字段关联。一个客户取号后，被窗口叫号并办理完成，就会在 `business_record` 中留下一条记录。
-- **business_record → daily_stat：** 通过 `record_date`（日期）关联。系统会定时统计当天所有已完成业务，汇总到 `daily_stat` 表中。
+| 表 | 说明 | 关键字段 |
+| --- | --- | --- |
+| `customer` | 客户取号信息 | `customer_serial`(PK，毫秒时间戳+原子序号)、`show_no`(A001/B001/V001)、`business_type` ENUM('普通','特殊','VIP')、`get_no_time` |
+| `business_record` | 业务办理明细 | `business_id`(PK)、`window_id`(1~6)、`customer_serial`、`service_duration`(秒)、`call_time`、`finish_time`、`record_date` |
+| `daily_stat` | 每日汇总统计 | `stat_date`(唯一)、`total_count`、`normal_count`、`special_count`、`vip_count` |
 
 ---
 
-## 5. 环境准备与运行教程
+## 五、运行流程
 
-### 5.1 你需要准备的环境
+### 1. 环境准备
 
-| 软件 | 版本要求 | 用途 |
-|------|---------|------|
-| **JDK** | 8 或以上 | Java 运行环境 |
-| **MySQL** | 5.7 或 8.0 | 数据库 |
-| **IntelliJ IDEA** | 任意版本 | 开发/运行工具（也可用 Eclipse） |
-| **Windows 系统** | Win10 / Win11 | 语音播报依赖 Windows SAPI |
+- **JDK 17**（项目 language level 为 17）
+- **MySQL 8.x**，服务已启动
+- **Windows 系统**（语音播报依赖 Windows SAPI；非 Windows 下语音会自动静默跳过，不影响其他功能）
+- IntelliJ IDEA（推荐）
 
-### 5.2 第一步：导入数据库
+### 2. 初始化数据库
 
-1. 打开 MySQL 客户端（如 Navicat、MySQL Workbench 或命令行）
-2. 执行项目根目录下的 `queue_call_system.sql` 脚本：
-
-```sql
--- 方式一：命令行
+```bash
 mysql -u root -p < queue_call_system.sql
-
--- 方式二：在 MySQL 客户端中直接打开并运行该 SQL 文件
 ```
 
-3. 执行完成后，你会看到 `queue_call_system` 数据库和 3 张表（`customer`、`business_record`、`daily_stat`）
+脚本会自动创建 `queue_call_system` 库与三张表。
 
-### 5.3 第二步：修改数据库连接配置
+### 3. 修改数据库连接
 
-打开 `src/main/java/utils/DBUtil.java`，根据你的 MySQL 配置修改以下内容：
+数据库连接信息**硬编码**在 `src/main/java/utils/DBUtil.java`，运行前按本机情况修改：
 
 ```java
-private static final String URL = "jdbc:mysql://127.0.0.1:3306/queue_call_system?...";
-private static final String USER = "root";        // ← 改成你的 MySQL 用户名
-private static final String PASSWORD = "131452";  // ← 改成你的 MySQL 密码
+private static final String URL = "jdbc:mysql://127.0.0.1:3306/queue_call_system?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=UTF-8&allowPublicKeyRetrieval=true";
+private static final String USER = "root";
+private static final String PASSWORD = "131452";   // ← 改成你的密码
 ```
 
-### 5.4 第三步：测试数据库连接
+### 4. 导入并配置工程
 
-运行 `src/main/java/utils/DBTest.java` 的 `main` 方法：
+1. IDEA 选择 **Open** 打开项目根目录
+2. `File → Project Structure → Project`，SDK 选 **17**
+3. `Project Structure → Libraries` 中确认 `lib` 已作为项目库引入（`.iml` 已配置好，一般自动识别）
+4. 确认 `src/main/java` 为 Source 目录、`src/main/resources` 为 Resources 目录
 
-- ✅ 看到 "数据库连接成功！" → 连接正常，继续下一步
-- ❌ 看到 "数据库连接失败" → 检查 MySQL 服务是否启动、用户名密码是否正确
+### 5. 启动
 
-### 5.5 第四步：配置语音播报（可选）
+运行 `src/main/java/App.java` 的 `main` 方法（右键 → Run 'App.main()'）。
 
-语音播报使用 JACOB 库调用 Windows 语音引擎。
+若使用命令行（工作目录必须是项目根目录，以便找到 DLL 与输出日志）：
 
-1. 确认项目 `lib/` 目录下有 `jacob.jar`
-2. 将项目根目录下的 `jacob-1.21-x64.dll` 复制到以下任一位置：
-   - JDK 安装目录的 `bin` 文件夹（例如 `C:\Program Files\Java\jdk-17\bin\`）
-   - 或者 `C:\Windows\System32\`
-
-> **注意：** 如果不配置语音，系统仍然可以正常运行，只是没有语音播报声音。不影响其他功能。
-
-### 5.6 第五步：导入项目并运行
-
-1. 用 IntelliJ IDEA 打开 `QueueCallingSystem` 文件夹
-2. 将 `lib/` 目录下的所有 JAR 包添加到项目依赖：
-   - `File → Project Structure → Libraries → + → Java → 选中 lib 目录下所有 jar`
-3. 找到 `src/main/java/App.java`，右键运行 `main` 方法
-4. 看到系统界面弹出 → 🎉 运行成功！
-
-### 5.7 快速启动流程图
-
+```bash
+javac -encoding UTF-8 -cp "lib/*" -d out src/main/java/*.java src/main/java/**/*.java
+java -cp "out;lib/*;src/main/resources" App
 ```
-导入 SQL 脚本
-    │
-    ▼
-修改 DBUtil.java 中的数据库密码
-    │
-    ▼
-运行 DBTest.java 测试连接
-    │
-    ▼
-（可选）放置 jacob-1.21-x64.dll
-    │
-    ▼
-运行 App.java 启动系统
-    │
-    ▼
-点击"启动系统"按钮 → 系统开始自动运行 🎉
-```
+
+### 6. 操作界面
+
+1. 点击 **「启动系统」** —— 客户开始自动取号，6 个窗口自动叫号，LED 屏与日志开始滚动
+2. 点击 **「停止自动叫号」** —— 窗口停止自动取号（客户继续排队），6 个「窗口 N 手动叫号」按钮变为可用，可手动为指定窗口分配客户（固定 3 秒办结）
+3. **「关闭音量 / 开启音量」** —— 切换语音播报
+4. **「隐藏日志 / 显示日志」** —— 折叠底部流水日志面板
+5. **「停止系统」** —— 关闭线程池并清空队列；稍等约 5 秒后可再次启动
+
+### 7. 查看运行结果
+
+- 界面底部「叫号流转系统实时日志」面板
+- 控制台输出
+- 日志文件：`logs/queue-system.log`（按天滚动）
+- 数据库：`SELECT * FROM business_record;` / `SELECT * FROM daily_stat;`
 
 ---
 
-## 6. 系统界面说明
+## 六、核心设计要点
 
-### 6.1 界面布局总览
+**1. 单例模式**
+- `QueueMachineSingleton`：全局唯一叫号机实例，所有线程（生成任务、窗口任务、UI）共享同一份队列与计数器
+- `ThreadPoolManager`：全局唯一线程池管理器
+
+**2. 多线程与线程池**
 
 ```
-┌──────────────────────────────────────────────────────┐
-│  🏦 智慧银行营业厅服务监督与叫号控制中心    ⏰ 系统时间 │  ← 顶部标题栏
-│  ┌────────────────────────────────────────────────┐  │
-│  │      系统就绪，请点击"启动系统"按钮...          │  │  ← LED 电子屏
-│  └────────────────────────────────────────────────┘  │
-├──────────┬───────────────────────────┬───────────────┤
-│ 📋 排队列表│   🪟 窗口1   🪟 窗口2   │ 📊 已服务:80人│
-│          │                          │    (等待:12人)│
-│ 普通队列  │   🪟 窗口3   🪟 窗口4   │ 普通:50 特殊:│
-│ A001     │                          │ 20 VIP:10    │
-│ A002     │   🪟 窗口5   🪟 窗口6   │ 总计:80人    │
-│ ...      │                          │               │
-│ 特殊队列  │                           │               │
-│ B001     │                           │               │
-│ VIP队列  │                           │               │
-│ V001     │                           │               │
-├──────────┴───────────────────────────┴───────────────┤
-│ [启动系统] [启动自动叫号] [关闭音量]    引擎状态:运行中│ ← 控制按钮
-│ [窗口1手动叫号] [窗口2] ... [窗口6]    [隐藏日志]     │
-│ ┌──────────────────────────────────────────────────┐ │
-│ │ [2025-07-01 09:15:30] 新客户取号成功：A001      │ │ ← 日志面板
-│ │ [2025-07-01 09:15:32] 窗口1 开始受理: A001       │ │
-│ └──────────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────┘
+ScheduledExecutorService(3)        ThreadPoolExecutor(6)
+ ├─ 普通客户生成（每 1s）            ├─ 窗口1  ├─ 窗口4
+ ├─ 特殊客户生成（每 3s）            ├─ 窗口2  ├─ 窗口5(特殊)
+ └─ VIP 客户生成（每 6s）            ├─ 窗口3  └─ 窗口6(VIP)
 ```
 
-### 6.2 操作流程
+窗口任务采用**非阻塞取号**（`poll()` 而非 `take()`），队列为空时短暂休眠后重试，避免线程阻塞闲置；支持 `stop()`（中断，立即退出）与 `softStop()`（软停止，办完当前客户后退出）两种停止方式。
 
-1. **启动系统：** 点击绿色"启动系统"按钮 → 系统开始自动生成客户 → 窗口自动叫号
-2. **切换手动模式：** 点击"停止自动叫号" → 6 个窗口的手动叫号按钮变为可用 → 点击任意窗口的"手动叫号"按钮从队列拉取客户
-3. **静音：** 点击"关闭音量"按钮 → 语音播报静音 → 再次点击恢复
-4. **查看日志：** 底部日志面板实时显示所有操作记录 → 点击"隐藏日志"可折叠日志区域
-5. **停止系统：** 点击红色"停止系统"按钮 → 所有线程停止 → 队列清空
+**3. 线程安全**
+- 队列：`LinkedBlockingQueue`
+- 计数器：`AtomicInteger` / `AtomicLong`（流水号 = 毫秒时间戳 + 原子自增序号，杜绝多线程碰撞与重启后主键冲突）
+- 窗口状态：`ConcurrentHashMap`
+- 运行标志：`volatile`
+- 日期格式化：`ThreadLocal<SimpleDateFormat>`
+- DAO 全部使用局部变量，无共享连接
+
+**4. 窗口取号优先级**
+
+| 窗口 | 取号顺序 |
+| --- | --- |
+| 1~4 号（普通） | 普通 → 特殊 → VIP |
+| 5 号（特殊） | 特殊 → VIP → 普通 |
+| 6 号（VIP） | VIP → 特殊 → 普通 |
+
+**5. 语音播报**
+COM 对象 `Sapi.SpVoice` 在**专用单线程执行器**中创建，避免跨线程 STA 编组问题；使用 `SVSFlagsAsync` 异步播报，不阻塞窗口线程；DLL 加载失败时静默降级并打印排查指引。
 
 ---
 
-## 7. 核心设计要点
+## 七、常见问题
 
-### 7.1 叫号优先级策略
-
-每个窗口有自己"偏爱"的客户类型，但队列为空时会自动降级：
-
-| 窗口 | 窗口类型 | 优先级 1 | 优先级 2 | 优先级 3 |
-|------|---------|---------|---------|---------|
-| 1~4 号 | 普通窗口 | 普通客户 | 特殊客户 | VIP 客户 |
-| 5 号 | 特殊窗口 | 特殊客户 | VIP 客户 | 普通客户 |
-| 6 号 | VIP 窗口 | VIP 客户 | 特殊客户 | 普通客户 |
-
-> 这样设计保证了：VIP 窗口优先服务 VIP，但当没有 VIP 排队时也不会闲着，会帮忙服务特殊客户或普通客户。
-
-### 7.2 客户生成比例
-
-三种客户按照 **普通 : 特殊 : VIP = 6 : 3 : 1** 的比例自动生成：
-
-- 每 **1 秒**生成 1 个普通客户
-- 每 **3 秒**生成 1 个特殊客户（老人/军人/残疾人优先）
-- 每 **6 秒**生成 1 个 VIP 客户
-
-### 7.3 多线程架构
-
-系统使用 Java 线程池来管理并发：
-
-```
-定时调度线程池 (3 个线程)
-├── 普通客户生成任务 (每 1 秒执行)
-├── 特殊客户生成任务 (每 3 秒执行)
-└── VIP 客户生成任务  (每 6 秒执行)
-
-固定线程池 (6 个线程)
-├── 1 号窗口服务线程
-├── 2 号窗口服务线程
-├── 3 号窗口服务线程
-├── 4 号窗口服务线程
-├── 5 号窗口服务线程
-└── 6 号窗口服务线程
-
-语音专用线程 (1 个线程)
-└── 语音播报任务队列
-```
-
-### 7.4 设计模式应用
-
-| 设计模式 | 应用位置 | 说明 |
-|---------|---------|------|
-| **单例模式** | `QueueMachineSingleton` | 全局只有一个叫号机实例 |
-| **单例模式** | `ThreadPoolManager` | 全局只有一组线程池 |
-| **模板方法** | `BaseDao` | 封装通用数据库操作 |
-| **观察者模式** | Swing Timer 定时刷新 UI | 每秒从后端拉取数据刷新界面 |
-
-### 7.5 线程安全设计
-
-- 排队队列使用 `LinkedBlockingQueue`（线程安全队列）
-- 序号计数器使用 `AtomicInteger`（原子操作）
-- 窗口状态使用 `ConcurrentHashMap`（线程安全 Map）
-- 日期格式化使用 `ThreadLocal<SimpleDateFormat>`
-- DAO 层所有方法使用局部变量，不共享 Connection
+| 现象 | 排查方向 |
+| --- | --- |
+| 启动报 `MySQL驱动加载失败` | `lib` 未加入 classpath，或 JDK 版本过低 |
+| 客户取号全部失败 / 日志「客户入库失败」 | 数据库连接失败：检查 MySQL 是否启动、`DBUtil` 账号密码、库表是否已创建 |
+| 没有语音播报 | ① JVM 位数与 DLL 不匹配（`System.getProperty("os.arch")` 为准，64 位需 `jacob-1.21-x64.dll`）；② Windows 未安装 SAPI 语音引擎（控制面板 → 语音识别 → 文本到语音转换）；③ DLL 需放在项目根目录或 `JDK/bin`，或加 VM 参数 `-Djava.library.path=.` |
+| 中文乱码 | 确认 IDE 文件编码为 UTF-8，JDBC URL 含 `characterEncoding=UTF-8` |
+| 停止系统后立即启动无反应 | 线程池关闭需等待最多 5 秒，界面已做防竞态处理，按钮恢复后即可重启 |
 
 ---
 
-## 8. 常见问题
+## 八、备注
 
-### Q1：运行时提示 "找不到 MySQL 驱动"？
-> 检查 `lib/mysql-connector-j-9.7.0.jar` 是否已添加到项目的 Libraries 中。
-
-### Q2：点击启动系统后没有语音播报？
-> 检查 `jacob-1.21-x64.dll` 是否已放入 JDK 的 `bin` 目录或 `C:\Windows\System32`。如果不使用语音功能，系统其他功能不受影响。
-
-### Q3：数据库连接失败？
-> 1. 检查 MySQL 服务是否已启动
-> 2. 检查 `DBUtil.java` 中的用户名和密码是否正确
-> 3. 检查数据库 `queue_call_system` 是否已创建（运行 SQL 脚本）
-
-### Q4：如何修改客户生成速度？
-> 打开 `src/main/java/thread/ThreadStarter.java`，修改三个常量：
-> ```java
-> public static final int NORMAL_GEN_INTERVAL = 1;   // 普通客户生成间隔（秒）
-> public static final int SPECIAL_GEN_INTERVAL = 3;   // 特殊客户生成间隔（秒）
-> public static final int VIP_GEN_INTERVAL = 6;       // VIP 客户生成间隔（秒）
-> ```
-
-### Q5：如何修改窗口的业务办理时长？
-> 打开 `src/main/java/thread/WindowServiceTask.java`，找到第 56 行：
-> ```java
-> int workSecond = random.nextInt(9) + 2;  // 当前是 2~10 秒随机
-> ```
-> 修改 `nextInt(9) + 2` 中的参数即可调整时长范围。
-
----
-
-## 📝 写在最后
-
-本项目是一个小组实训作品，模拟了银行营业厅的排队叫号完整流程。涵盖了 **Java Swing 图形界面、MySQL 数据库操作、多线程并发、设计模式、语音播报**等多个知识点。
+- `lib/log4j-jdbc-dbcp2-2.26.0.jar` 为预留依赖，当前代码未使用连接池。
+- 数据库账号密码写在源码中属于实训场景的简化做法，实际项目应抽到配置文件或环境变量。
